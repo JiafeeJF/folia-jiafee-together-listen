@@ -1,8 +1,8 @@
-import { PlaybackController } from './vendorPlaybackCore.mjs?v=1.4.6';
-import { FoliumPlayerAdapter } from './foliumPlayerAdapter.mjs?v=1.4.6';
-import { canonicalSongKey, serializeTrack, protocolMode } from './playback-core.mjs?v=1.4.6';
-import { queueEdits } from './queue-sync.mjs?v=1.4.6';
-import { TrackSelectionGate } from './track-selection-gate.mjs?v=1.4.6';
+import { PlaybackController } from './vendorPlaybackCore.mjs?v=1.4.7';
+import { FoliumPlayerAdapter } from './foliumPlayerAdapter.mjs?v=1.4.7';
+import { canonicalSongKey, serializeTrack, protocolMode } from './playback-core.mjs?v=1.4.7';
+import { queueEdits } from './queue-sync.mjs?v=1.4.7';
+import { TrackSelectionGate } from './track-selection-gate.mjs?v=1.4.7';
 
 // Latest Mineradio authority controller, with Folium events converted to local intents here only.
 export class PlaybackSession {
@@ -18,8 +18,11 @@ export class PlaybackSession {
         this.lyricsHeld = false;
         this.selectionGuard = null;
         this.lastFirstTrackNoticeAt = -Infinity;
+        this.failedTransition = null;
         this.adapter = new FoliumPlayerAdapter(folium, () => this.room, ref => this.gate.permit(ref), () => !!this.selectionGuard);
-        this.core = new PlaybackController({ adapter: this.adapter, send, onError: report,
+        this.core = new PlaybackController({ adapter: this.adapter, send, onError: (error, authority) => {
+            if (!this.cancelFailedTransition(authority) || !this.failedTransition?.hostFailure) report(error);
+        },
             hasPendingLocalIntent: () => this.stateIntentCount > 0 || !!this.pendingTrack,
             onState: () => { this.releaseLyricsIfReady(); this.notify(); } });
         this.send = send;
@@ -30,6 +33,9 @@ export class PlaybackSession {
             && event.state?.sessionEpoch === this.room.sessionEpoch
             && event.state.version < this.room.version) return Promise.resolve();
         this.room = event.state;
+        if (this.failedTransition && (this.room?.sessionEpoch !== this.failedTransition.epoch
+            || this.room?.serverId !== this.failedTransition.serverId
+            || this.room?.transition?.id !== this.failedTransition.id)) this.failedTransition = null;
         const members = this.room?.members || [];
         const paired = connected && new Set(members.map(member => member.senderId)).size === 2;
         this.gate.setPaired(paired);
@@ -37,6 +43,7 @@ export class PlaybackSession {
         this.core.setConnection(paired, clientId);
         if (paired && !this.timer) this.timer = setInterval(() => this.core.correctProgress(this.room), 1000);
         if (!paired) {
+            this.failedTransition = null;
             this.stopSelectionGuard();
             this.adapter.abortPreparationAudio();
             this.lastFirstTrackNoticeAt = -Infinity;
@@ -46,8 +53,46 @@ export class PlaybackSession {
         if (this.pendingTrack && this.room.currentTrackId === this.pendingTrack && this.room.transition) this.pendingTrack = '';
         if (this.room.transition?.phase === 'go'
             && this.selectionGuard?.trackId === this.room.currentTrackId) this.stopSelectionGuard();
-        if (this.pendingTrack) return Promise.resolve();
+        if (this.pendingTrack || this.failedTransition) return Promise.resolve();
         return this.core.acceptAuthority(event);
+    }
+    cancelFailedTransition(authority, hostFailure = false) {
+        const transition = authority?.transition;
+        if (!this.core.connected || !['preparing', 'go'].includes(transition?.phase)
+            || authority.serverId !== this.room?.serverId || authority.sessionEpoch !== this.room?.sessionEpoch
+            || transition.id !== this.room?.transition?.id) return false;
+        if (this.failedTransition?.id === transition.id) return true;
+        const failure = { id: transition.id, epoch: authority.sessionEpoch, serverId: authority.serverId, hostFailure };
+        this.failedTransition = failure;
+        this.pendingTrack = '';
+        this.stopSelectionGuard();
+        this.adapter.cancelPendingWait();
+        this.adapter.abortPreparationAudio();
+        this.core.feedback('PAUSE', { transitionId: transition.id, trackId: transition.targetTrackId })
+            .catch(error => {
+                if (this.failedTransition === failure) this.failedTransition = null;
+                this.folium.log.warn('[Together] transition cancellation failed', error);
+            });
+        return true;
+    }
+    playbackFailed(event) {
+        if (!this.core.connected) return;
+        const trackId = canonicalSongKey(event?.song);
+        if (!trackId || event.phase === 'restore') return;
+        const transition = this.room?.transition;
+        const preparing = trackId === transition?.targetTrackId && this.isSwitching();
+        const selecting = trackId === this.selectionGuard?.trackId || trackId === this.pendingTrack;
+        if (!preparing && !selecting && trackId !== this.room?.currentTrackId) return;
+        if (preparing && this.failedTransition?.id === transition.id) return;
+        if (preparing) this.cancelFailedTransition(this.room, true);
+        else if (selecting) {
+            this.pendingTrack = '';
+            this.stopSelectionGuard();
+            this.adapter.abortPreparationAudio();
+        }
+        const reasons = { auth: '音源未登录', restricted: '歌曲受限', 'taken-down': '歌曲已下架', network: '音源网络请求失败' };
+        this.folium.ui.toast(`无法播放：${reasons[event.reason] || '音源或媒体加载失败'}`, { type: 'error' });
+        return this.send('PRESENCE', { status: 'error' }, 'system');
     }
     song(song) {
         this.localExecution = this.localExecution.then(async () => {
@@ -205,6 +250,7 @@ export class PlaybackSession {
         for (const edit of queueEdits(this.room.queue, local)) await this.core.request(edit.type, edit.payload);
     }
     disconnect(final = false) {
+        this.failedTransition = null;
         this.stateIntentVersion++;
         this.lastFirstTrackNoticeAt = -Infinity;
         this.stopSelectionGuard();

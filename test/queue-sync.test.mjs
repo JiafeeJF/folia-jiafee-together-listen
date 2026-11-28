@@ -51,6 +51,23 @@ test('failed resolves retry a finite number of times', async () => {
   assert.equal(f.calls.replace.length, 0);
 });
 
+test('an unavailable provider fails immediately without resolving or leaving a pending request', async () => {
+  const f = fixture();
+  f.omni.listProviders = () => [{ providerId: 'qq' }];
+  assert.equal(await f.sync.request({ queue: [track('1')] }), false);
+  assert.equal(f.calls.resolve.length, 0);
+  assert.equal(f.sync.pending, null);
+  assert.match(f.calls.notices[0], /未启用音源.*netease/);
+});
+
+test('a permanent resolution error is not retried', async () => {
+  const f = fixture();
+  f.omni.resolveSongs = async () => { f.calls.resolve.push(1); return [{ status: 'failed', code: 'auth' }]; };
+  assert.equal(await f.sync.request({ queue: [track('1')] }), false);
+  assert.equal(f.calls.resolve.length, 1);
+  assert.equal(f.sync.pending, null);
+});
+
 test('stale version rechecks authority and reads a new queue version', async () => {
   const f = fixture();
   let attempt = 0;

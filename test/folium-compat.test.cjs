@@ -41,3 +41,12 @@ test('Folium 1.7 keeps the main-to-client push path', async () => {
     assert.equal(fake.sent[0].payload.kind, 'status');
     await dispose();
 });
+
+test('Folium 2.1 does not compare its minor against the Folium 1 minimum', async () => {
+    const fake = fakeApi(7);
+    fake.api.host = { folium: { major: 2, minor: 1 }, folia: '0.8.2' };
+    const dispose = await activate(fake.api);
+    await fake.handlers.get('leave')({ stopHost: true });
+    assert.equal(fake.sent[0].payload.kind, 'status');
+    await dispose();
+});

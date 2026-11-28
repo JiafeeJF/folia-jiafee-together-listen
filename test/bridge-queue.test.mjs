@@ -184,6 +184,24 @@ test('room closed displays a friendly disconnect notice instead of the protocol 
     assert.deepEqual(toasts, [['房主断开连接，房间自动退出', { type: 'info' }]]);
 });
 
+test('track-specific playback failure cancels one preparing transition without auto-skipping', async t => {
+    const f = fixture();
+    const toasts = [];
+    f.folium.ui.toast = (...args) => toasts.push(args);
+    t.after(() => f.session.dispose());
+    const target = { source: 'netease', id: 'bad', ref: 'bad' };
+    const state = room({ currentTrackId: 'netease:bad', transition: { id: 'prepare-bad', phase: 'preparing', targetTrackId: 'netease:bad' } });
+    f.session.room = state;
+    f.session.core.setConnection(true, 'a');
+    await f.session.playbackFailed({ song: { source: 'netease', id: 'stale' }, reason: 'network', phase: 'play' });
+    assert.equal(f.sent.length, 0);
+    await f.session.playbackFailed({ song: target, reason: 'auth', phase: 'mid-playback', willAutoSkip: true });
+    await f.session.playbackFailed({ song: target, reason: 'auth', phase: 'mid-playback', willAutoSkip: true });
+    assert.deepEqual(f.sent.map(entry => entry[0]), ['PAUSE', 'PRESENCE']);
+    assert.deepEqual(f.sent[0][1], { transitionId: 'prepare-bad', trackId: 'netease:bad' });
+    assert.match(toasts[0][0], /音源未登录/);
+});
+
 test('profile refresh publishes changed account presentation without a second login', async () => {
     const calls = [];
     const f = fixture();

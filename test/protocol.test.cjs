@@ -196,6 +196,24 @@ test('a missing peer cannot turn a single READY into GO', () => {
     assert.equal(apply(TYPES.READY, 'guest', 'guest-ready', ready).go, true);
 });
 
+test('a failed transition cancels only that track and late READY cannot start it', () => {
+    const room = new AuthoritativeRoom({ serverId: 'failure', name: 'Failure' });
+    room.setMembers([{ senderId: 'host' }, { senderId: 'guest' }]);
+    const track = { source: 'netease', id: 'first', title: 'First' };
+    const apply = (type, operationId, payload, senderId = 'host') => room.apply({ type, senderId, operationId, payload });
+    apply(TYPES.QUEUE_ADD, 'seed-first', { track });
+    const trackId = room.snapshot().currentTrackId;
+    apply(TYPES.NEXT, 'active-transition', { targetTrackId: trackId });
+    assert.equal(apply(TYPES.PAUSE, 'stale-failure', { transitionId: 'older-transition', trackId }).changed, false);
+    assert.equal(room.snapshot().transition.id, 'active-transition');
+    assert.equal(apply(TYPES.PAUSE, 'active-failure', { transitionId: 'active-transition', trackId }, 'guest').changed, true);
+    assert.equal(room.snapshot().transition, null);
+    assert.equal(room.snapshot().currentTrackId, '');
+    assert.equal(room.snapshot().playing, false);
+    assert.equal(room.snapshot().queue.length, 1);
+    assert.equal(apply(TYPES.READY, 'late-ready', { phase: 'loaded', transitionId: 'active-transition', targetTrackId: trackId }).go, false);
+});
+
 test('saved server data never contains an authorization code', async () => {
     let stored;
     const subject = new TogetherListenManager({

@@ -1,5 +1,6 @@
 const MAX_ROOM_QUEUE = 200;
 const MAX_ATTEMPTS = 3;
+const RETRYABLE_RESOLUTION_ERRORS = new Set(['network', 'rate-limited', 'unavailable']);
 
 export function queueEdits(before, after) {
   const a = before.map((item) => item.trackId);
@@ -73,6 +74,8 @@ export class QueueSync {
 
   async resolve(queue, generation, previous = null, refreshBatch = -1) {
     const songs = [];
+    const providers = queue.length && typeof this.omni.listProviders === 'function'
+      ? new Set(this.omni.listProviders().map(provider => provider.providerId)) : null;
     for (let offset = 0; offset < queue.length; offset += 50) {
       if (!this.active(generation)) return null;
       if (previous && Math.floor(offset / 50) !== refreshBatch) {
@@ -87,20 +90,28 @@ export class QueueSync {
         return null;
       }
       let results;
+      const missing = providers && keys.find(key => !providers.has(key.source));
+      if (missing) {
+        this.notice(`本机未启用音源「${missing.source}」，无法同步队列`);
+        return null;
+      }
       for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-        this.controller = new AbortController();
+        const controller = new AbortController();
+        this.controller = controller;
         try {
-          results = await this.omni.resolveSongs(keys, { signal: this.controller.signal });
+          results = await this.omni.resolveSongs(keys, { signal: controller.signal });
         } catch (error) {
           if (!this.active(generation)) return null;
           if (attempt === MAX_ATTEMPTS - 1) throw error;
           continue;
         } finally {
-          this.controller = null;
+          if (this.controller === controller) this.controller = null;
         }
         if (!this.active(generation)) return null;
         if (!Array.isArray(results) || results.length !== keys.length) throw new Error('resolveSongs returned an incomplete page');
-        if (!results.some((item) => item.status === 'failed')) break;
+        if (results.some(item => item.status !== 'found'
+            && (item.status !== 'failed' || !RETRYABLE_RESOLUTION_ERRORS.has(item.code)))) break;
+        if (!results.some(item => item.status === 'failed')) break;
         if (attempt === MAX_ATTEMPTS - 1) break;
       }
       for (let i = 0; i < part.length; i++) {
@@ -146,7 +157,11 @@ export class QueueSync {
       if (typeof snapshot.version !== 'string') throw new Error('Folium 1.7 queue version is required');
       if (snapshot.kind === 'stage') return this.waitForEvent(generation);
       const songs = await this.resolve(request.room.queue, generation, resolved, refreshBatch);
-      if (!songs || !this.active(generation)) return false;
+      if (!this.active(generation)) return false;
+      if (!songs) {
+        this.pending = null;
+        return false;
+      }
       resolved = songs;
       refreshBatch = -1;
       const result = await this.playback.replaceQueue(songs, { expectedVersion: snapshot.version });

@@ -4,7 +4,9 @@
 const { TogetherListenManager } = require('./lib/manager.cjs');
 
 module.exports = async function activate(api) {
-    if (Number(api.host?.folium?.minor) < 7 || typeof api.rpc.send !== 'function') throw new Error('Folium 1.7 required');
+    const version = api.host?.folium;
+    if (!version || (version.major !== 2 && (version.major !== 1 || !(version.minor >= 7)))
+        || typeof api.rpc.send !== 'function') throw new Error('Folium 1.7 required (or Folium 2 with RPC)');
     const persisted = await api.storage.get('config');
     const manager = new TogetherListenManager({
         persisted,

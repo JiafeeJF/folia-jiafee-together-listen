@@ -1,6 +1,6 @@
-import { PlaybackSession } from './playbackSession.mjs?v=1.4.6';
-import { getLocalUserProfile } from './accountSync.mjs?v=1.4.6';
-import { mountTogetherOverlay, mountTogetherPanelEntry } from './overlay-ui.mjs?v=1.4.6';
+import { PlaybackSession } from './playbackSession.mjs?v=1.4.7';
+import { getLocalUserProfile } from './accountSync.mjs?v=1.4.7';
+import { mountTogetherOverlay, mountTogetherPanelEntry } from './overlay-ui.mjs?v=1.4.7';
 
 // UI/RPC composition; playback state belongs to PlaybackSession.
 export class FoliaTogetherBridge {
@@ -24,7 +24,8 @@ export class FoliaTogetherBridge {
         this.folium.ui.toast(error instanceof Error ? error.message : String(error), { type: 'error' });
     }
     async start() {
-        if (Number(this.folium.host?.folium?.minor) < 7) throw new Error('需要稳定 Folium 1.7 或更新版本');
+        const api = this.folium.host?.folium;
+        if (!api || (api.major !== 2 && (api.major !== 1 || !(api.minor >= 7)))) throw new Error('需要 Folium 1.7+ 或 Folium 2');
         const on = (name, fn) => this.disposers.push(this.folium.events.on(name, value => {
             Promise.resolve().then(() => fn(value)).catch(error => this.report(error));
         }));
@@ -42,9 +43,7 @@ export class FoliaTogetherBridge {
             if (this.session.canPublish() && (mode === 'one' ? 'single' : 'loop') !== this.room.mode)
                 return this.session.core.request('SET_MODE', { mode: mode === 'one' ? 'single' : 'loop' });
         });
-        on('playback.failed', () => {
-            if (this.connected) return this.send('PRESENCE', { status: 'error' }, 'system');
-        });
+        on('playback.failed', event => this.session.playbackFailed(event));
         this.status = await this.folium.rpc.call('status');
         this.room = this.status.room || null;
         await this.refreshProfile();

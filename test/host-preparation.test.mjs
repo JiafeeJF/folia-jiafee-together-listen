@@ -76,7 +76,7 @@ test('the second member clears both current songs and local queues once', async 
     }
 });
 
-test('legacy and refused clears reset the queue and ignore the previous song until a new selection', async t => {
+test('legacy and refused clears ignore unseeded playback without prompting until a new selection', async t => {
     for (const clearCurrent of [undefined, () => false]) {
         const f = fixture(t), sent = [], notices = [];
         f.host.clearCurrent = clearCurrent;
@@ -99,14 +99,14 @@ test('legacy and refused clears reset the queue and ignore the previous song unt
         f.host.play();
         await session.state('playing');
         assert.equal(f.host.getState().state, 'paused');
-        assert.deepEqual(notices, ['请选择第一首歌']);
+        assert.deepEqual(notices, []);
         await session.song(song);
         assert.deepEqual(sent, []);
 
         session.beforePlay({ song, cancel: () => assert.fail('the first selection should be allowed') });
         assert.equal(session.isWaitingForFirstTrack(), false);
         await session.song(song);
-        assert.deepEqual(sent, ['RESYNC', 'NEXT']);
+        assert.deepEqual(sent, ['NEXT']);
     }
 });
 

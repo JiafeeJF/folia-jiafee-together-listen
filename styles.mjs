@@ -161,8 +161,8 @@ button { cursor: pointer; }
 .together-presence-avatar, .together-presence-member strong, .together-presence-member small, .together-presence-link { opacity:1; transition:opacity .3s ease; pointer-events:none; }
 .together-overlay-root[data-subdued=true] .together-presence-avatar,
 .together-overlay-root[data-subdued=true] .together-presence-member strong,
-.together-overlay-root[data-subdued=true] .together-presence-member small,
 .together-overlay-root[data-subdued=true] .together-presence-link { opacity:.24; }
+.together-overlay-root[data-subdued=true] .together-presence-member small { opacity:.6; }
 .together-expression-controls { pointer-events:none; }
 .together-presence-space.is-visible .together-expression-controls:not(.is-collapsed) input,
 .together-presence-space.is-visible .together-expression-controls:not(.is-collapsed) button,
@@ -180,6 +180,8 @@ button { cursor: pointer; }
 .together-presence-avatar-editable:focus-visible { outline:2px solid rgba(var(--home-accent-rgb),.55); outline-offset:2px; }
 .together-presence-member strong { width:100%; margin-top:2px; overflow:hidden; color:var(--tl-stage-label); font-size:12px; line-height:1.3; font-weight:650; letter-spacing:0; text-shadow:var(--tl-stage-shadow); text-overflow:ellipsis; white-space:nowrap; }
 .together-presence-member small { min-height:14px; display:inline-flex; align-items:center; justify-content:center; gap:4px; color:var(--tl-stage-secondary); font-size:9.5px; line-height:1.3; letter-spacing:0; font-variant-numeric:tabular-nums; text-shadow:var(--tl-stage-shadow); white-space:nowrap; }
+.together-presence-status-stack { position:relative; display:inline-grid; }
+.together-presence-status-stack [data-role=presence-status-outgoing] { position:absolute; inset:0; opacity:0; }
 .together-presence-member small::before { content:""; width:4px; height:4px; flex:0 0 4px; border-radius:50%; background:var(--tl-stage-secondary); box-shadow:0 0 6px var(--tl-line); }
 .together-presence-member[data-member-state=playing] small::before,.together-presence-member[data-member-state=ready] small::before { background:rgb(var(--home-accent-rgb)); box-shadow:0 0 7px rgba(var(--home-accent-rgb),.5); }
 .together-presence-member[data-member-state=error] small::before { background:#ff8c96; }

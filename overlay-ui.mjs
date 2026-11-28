@@ -112,6 +112,24 @@ function memberStatusText(state) {
   return labels[state] || '在线';
 }
 
+export function renderPresenceStatus(label, outgoing, text, animate) {
+  const previous = label.textContent;
+  if (previous === text) return;
+  for (const element of [label, outgoing]) {
+    for (const animation of element.getAnimations()) animation.cancel();
+  }
+  label.textContent = text;
+  if (!animate) return;
+  outgoing.textContent = previous;
+  const options = { duration: 260, easing: 'cubic-bezier(.22,1,.36,1)' };
+  outgoing.animate([
+    { opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-5px)' },
+  ], options);
+  label.animate([
+    { opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'translateY(0)' },
+  ], options);
+}
+
 export function mountTogetherOverlay(folium, bridge, container, ctx, controller) {
   const style = node('style', '', OVERLAY_STYLE);
   const root = node('div', 'together-overlay-root');
@@ -148,20 +166,23 @@ export function mountTogetherOverlay(folium, bridge, container, ctx, controller)
           <div class="together-room-view" data-view="room" hidden>
             <section class="together-room-summary"><div><h3 data-role="room-name">一起听服务器</h3><p data-role="room-state">0/2 · idle</p></div><div class="together-room-meta"><span class="together-network-quality" data-role="quality" data-quality="measuring"><i></i><span data-role="quality-text">检测线路</span></span><div class="together-members" data-role="members-label">等待成员</div></div></section>
             <section class="together-host-info" data-role="host" hidden><div class="together-host-details"><span>TCP 一起听服务器已开启 · 加入均需授权码</span><code data-role="host-address"></code><small>FRP 必须使用 type=tcp</small></div><div class="together-host-code"><span>授权码</span><strong data-role="host-code">------</strong></div><div class="together-host-actions"><button class="together-secondary-btn" data-action="copy-address" type="button">复制地址</button><button class="together-secondary-btn" data-action="copy-code" type="button">复制授权码</button></div></section>
-            <section class="together-now-playing"><div class="together-now-copy"><span>当前同步状态</span><h3 data-role="track-title">等待播放第一首歌</h3><p data-role="track-artist"></p></div><div class="together-room-progress"><i data-role="progress"></i></div></section>
+            <section class="together-now-playing"><div class="together-now-copy"><span>当前同步状态</span><h3 data-role="track-title">未播放</h3><p data-role="track-artist"></p></div><div class="together-room-progress"><i data-role="progress"></i></div></section>
             <div class="together-room-footer"><span>断线后将自动重连并获取最新状态</span><button class="together-danger-btn" data-action="leave" type="button">断开连接</button></div>
           </div>
         </section>
       </div>
     <section class="together-presence-space" data-role="presence" inert aria-hidden="true" aria-label="一起听成员空间">
       <div class="together-presence-pair">
-        <article class="together-presence-member" data-presence-slot="0"><button class="together-presence-avatar together-presence-avatar-editable default-signal" data-role="presence-avatar" type="button" title="更换我的头像" aria-label="更换我的头像"></button><strong data-role="presence-name">等待成员</strong><small><span data-role="presence-status">连接中</span></small><p class="together-expression" data-role="presence-expression" hidden></p></article>
+        <article class="together-presence-member" data-presence-slot="0"><button class="together-presence-avatar together-presence-avatar-editable default-signal" data-role="presence-avatar" type="button" title="更换我的头像" aria-label="更换我的头像"></button><strong data-role="presence-name">等待成员</strong><small><span class="together-presence-status-stack"><span data-role="presence-status">连接中</span><span data-role="presence-status-outgoing" aria-hidden="true"></span></span></small><p class="together-expression" data-role="presence-expression" hidden></p></article>
         <div class="together-presence-link" aria-hidden="true"><i></i><span>♪</span></div>
-        <article class="together-presence-member" data-presence-slot="1"><div class="together-presence-avatar default-mono" data-role="presence-avatar"></div><strong data-role="presence-name">等待好友</strong><small><span data-role="presence-status">未连接</span></small><p class="together-expression" data-role="presence-expression" hidden></p></article>
+        <article class="together-presence-member" data-presence-slot="1"><div class="together-presence-avatar default-mono" data-role="presence-avatar"></div><strong data-role="presence-name">等待好友</strong><small><span class="together-presence-status-stack"><span data-role="presence-status">未连接</span><span data-role="presence-status-outgoing" aria-hidden="true"></span></span></small><p class="together-expression" data-role="presence-expression" hidden></p></article>
       </div>
       <div class="together-expression-controls" data-role="chat"><button class="together-expression-toggle" data-action="chat-toggle" type="button" aria-expanded="true" title="收起聊天输入" aria-label="收起聊天输入"><span data-icon="chat-toggle"></span></button><form class="together-expression-form" data-role="chat-form"><input data-role="chat-input" maxlength="50" autocomplete="off" placeholder="分享此刻感受…" aria-label="发送一句感受"><button type="submit" title="发送" aria-label="发送"><span data-icon="send">发送</span></button></form></div>
     </section>
     </div>`;
+  const presencePlaceholder = root.querySelector('[data-role=presence]');
+  const presenceState = controller.presenceState ||= { element: presencePlaceholder, avatarKeys: [] };
+  if (presenceState.element !== presencePlaceholder) presencePlaceholder.replaceWith(presenceState.element);
   container.append(style, root);
 
   const paintTheme = () => applyTheme(root, ctx);
@@ -179,13 +200,13 @@ export function mountTogetherOverlay(folium, bridge, container, ctx, controller)
     ...(controller.panelHost?.querySelectorAll(selector) || []),
   ];
   let profileAvatarKey = '';
-  const memberAvatarKeys = [];
-  const memberStatusAnimations = [];
+  const memberAvatarKeys = presenceState.avatarKeys;
+  const presenceListeners = new AbortController();
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let rooms = [];
   let busy = false;
   let menuOpen = false;
-  let chatExpanded = true;
+  let chatExpanded = !q('[data-role=chat]').classList.contains('is-collapsed');
   let lastMessageKey = '';
   let messageAudioContext = null;
   let displayedTrack = null;
@@ -287,15 +308,9 @@ export function mountTogetherOverlay(folium, bridge, container, ctx, controller)
     const statusText = member
       ? memberStatusText(state)
       : (slot ? '未连接' : '连接中');
-    if (statusLabel.textContent !== statusText) {
-      statusLabel.textContent = statusText;
-      if (previousState && previousState !== state && q('[data-role=presence]').classList.contains('is-visible')) {
-        memberStatusAnimations[slot]?.cancel();
-        if (!reducedMotion.matches) memberStatusAnimations[slot] = statusLabel.animate([
-          { opacity: .25, transform: 'translateY(3px)' }, { opacity: 1, transform: 'translateY(0)' },
-        ], { duration: 220, easing: 'ease-out' });
-      }
-    }
+    const outgoing = target.querySelector('[data-role=presence-status-outgoing]');
+    renderPresenceStatus(statusLabel, outgoing, statusText,
+      !!previousState && !reducedMotion.matches && q('[data-role=presence]').classList.contains('is-visible'));
     const expression = target.querySelector('[data-role=presence-expression]');
     const active = member?.expression && Number(member.expression.expiresAt) > Date.now();
     expression.hidden = !active;
@@ -398,12 +413,11 @@ export function mountTogetherOverlay(folium, bridge, container, ctx, controller)
       displayedTrack = room.queue && room.currentIndex >= 0 ? room.queue[room.currentIndex] : null;
       displayedPosition = authoritativePosition(room);
     }
-    q('[data-role=track-title]').textContent = displayedTrack?.name || '等待播放第一首歌';
+    q('[data-role=track-title]').textContent = displayedTrack?.name || '未播放';
     let trackDetail = displayedTrack?.artist || '';
     if (!displayedTrack) {
-      if (bridge.session.isWaitingForFirstTrack()) trackDetail = '请选择第一首歌：从搜索结果或歌单中点播。';
-      else if (switching) trackDetail = '正在同步曲目…';
-      else if (connected) trackDetail = '好友加入后即可开始一起听。';
+      if (switching) trackDetail = '正在同步曲目…';
+      else if (connected && !bridge.session.isWaitingForFirstTrack()) trackDetail = '好友加入后即可开始一起听。';
     }
     q('[data-role=track-artist]').textContent = trackDetail;
     q('[data-role=progress]').style.width = `${displayedTrack?.duration ? Math.min(100, displayedPosition / displayedTrack.duration * 100) : 0}%`;
@@ -478,7 +492,7 @@ export function mountTogetherOverlay(folium, bridge, container, ctx, controller)
       await bridge.send('MESSAGE_SEND', { text, time: Date.now() });
       input.value = '';
     });
-  });
+  }, { signal: presenceListeners.signal });
   q('[data-action=chat-toggle]').addEventListener('click', (event) => {
     chatExpanded = !chatExpanded;
     q('[data-role=chat]').classList.toggle('is-collapsed', !chatExpanded);
@@ -486,7 +500,7 @@ export function mountTogetherOverlay(folium, bridge, container, ctx, controller)
     event.currentTarget.setAttribute('aria-label', chatExpanded ? '收起聊天输入' : '展开聊天输入');
     event.currentTarget.setAttribute('title', chatExpanded ? '收起聊天输入' : '展开聊天输入');
     if (chatExpanded) q('[data-role=chat-input]').focus();
-  });
+  }, { signal: presenceListeners.signal });
 
   Promise.all([
     ['send', q('[data-icon=send]'), 13],
@@ -520,6 +534,7 @@ export function mountTogetherOverlay(folium, bridge, container, ctx, controller)
     window.removeEventListener('pointerdown', onWindowPointerDown);
     window.removeEventListener('keydown', onWindowKeyDown);
     if (messageAudioContext) messageAudioContext.close().catch(() => {});
+    presenceListeners.abort();
     unsubscribeTheme();
     unsubscribeView();
     unsubscribe();

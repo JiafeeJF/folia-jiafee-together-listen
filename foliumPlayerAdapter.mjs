@@ -76,8 +76,13 @@ export class FoliumPlayerAdapter {
         if (mode !== 'shuffle' && this.host.getLoopMode() !== wanted) this.host.setLoopMode(wanted);
     }
     cancelPendingWait() { this.generation++; this.queue.cancel(); }
-    async resetSessionPlayback(room) {
+    async resetSessionPlayback(room, keepPairTrack = false) {
         this.lastSeek = null;
+        if (keepPairTrack && this.pairTrackId && this.readState().trackId === this.pairTrackId) {
+            this.pause();
+            await this.replace({ ...room, queue: [] });
+            return;
+        }
         let cleared = false;
         if (typeof this.host.clearCurrent === 'function') {
             const result = await this.host.clearCurrent();

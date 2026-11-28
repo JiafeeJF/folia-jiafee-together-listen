@@ -244,7 +244,7 @@ const core = (() => {
       if (typeof this.adapter.resetPlaybackRate === 'function' && (!authority.playing || (transition && transition.phase !== 'go'))) this.adapter.resetPlaybackRate();
       var sessionKey = String(authority.serverId || '') + ':' + String(Math.max(0, Number(authority.sessionEpoch) || 0));
       if (sessionKey !== ':0' && sessionKey !== this.appliedSessionKey) {
-        if (!targetTrackId && typeof this.adapter.resetSessionPlayback === 'function') await this.adapter.resetSessionPlayback(authority);
+        if (!targetTrackId && typeof this.adapter.resetSessionPlayback === 'function') await this.adapter.resetSessionPlayback(authority, true);
         if (!this.isCurrentAuthority(epoch, version)) return { ignored: true, reason: 'superseded-during-session-reset' };
         this.appliedSessionKey = sessionKey;
         this.startedTransitionId = '';

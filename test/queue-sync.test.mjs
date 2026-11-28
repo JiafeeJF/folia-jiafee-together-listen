@@ -33,11 +33,37 @@ test('51 songs resolve in 50 + 1 batches, preserving order and duplicates', asyn
   assert.deepEqual(f.calls.play, [{ index: 50, ref: 'ref-0' }]);
 });
 
+test('clear-first waits for the host version and does not clear twice after rate limiting', async t => {
+  const f = fixture();
+  t.after(() => f.sync.dispose());
+  let snapshot = { version: 'old', length: 1, kind: 'queue' };
+  const writes = [];
+  let replaced;
+  const finished = new Promise(resolve => { replaced = resolve; });
+  f.playback.getQueue = () => snapshot;
+  f.playback.replaceQueue = async (songs, { expectedVersion }) => {
+    writes.push([songs.map(item => item.id), expectedVersion]);
+    assert.equal(expectedVersion, snapshot.version);
+    if (writes.length === 1) snapshot = { ...snapshot, version: 'empty', length: 0 };
+    if (writes.length === 2) return { status: 'refused', reason: 'rate-limited', retryAfterMs: 1 };
+    if (writes.length === 3) {
+      snapshot = { ...snapshot, version: 'new', length: songs.length };
+      replaced();
+    }
+    return { status: 'replaced', version: snapshot.version };
+  };
+  assert.equal(await f.sync.request({ queue: [track('new')] }, { clearFirst: true }), false);
+  await finished;
+  assert.deepEqual(writes, [[[], 'old'], [['new'], 'empty'], [['new'], 'empty']]);
+  assert.deepEqual(f.calls.play, []);
+});
+
 for (const status of ['not-found', 'unsupported']) {
   test(`${status} leaves existing queue alone`, async () => {
     const f = fixture();
+    f.playback.getQueue = () => ({ version: 'old', length: 1, kind: 'queue' });
     f.omni.resolveSongs = async () => [{ status }];
-    await f.sync.request({ queue: [track('1')] });
+    await f.sync.request({ queue: [track('1')] }, { clearFirst: true });
     assert.equal(f.calls.replace.length, 0);
     assert.match(f.calls.notices[0], new RegExp(status));
   });

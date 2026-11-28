@@ -27,11 +27,12 @@ function fixture() {
         playQueueItem: async index => { state.song = items[index].song; state.state = 'playing'; return true; }
     };
     const errors = [];
+    const notices = [];
     const folium = { playback: host, omni: { resolveSongs: async keys => keys.map(key => ({ status: 'found', song: { ...key, ref: key.id } })) },
-        log: { warn() {} }, ui: { toast() {} } };
+        log: { warn() {} }, ui: { toast: message => notices.push(message) } };
     const sent = [];
     const session = new PlaybackSession(folium, (...args) => { sent.push(args); }, error => errors.push(error));
-    return { session, folium, calls, sent, errors, select: song => { state.song = song; state.state = 'playing'; items = [{ index: 0, song }]; version++; } };
+    return { session, folium, calls, sent, errors, notices, select: song => { state.song = song; state.state = 'playing'; items = [{ index: 0, song }]; version++; } };
 }
 const room = (extra = {}) => ({ serverId: 'test', sessionEpoch: 2, version: 1, members: [{ senderId: 'a' }, { senderId: 'b' }],
     queue: [], currentIndex: -1, currentTrackId: '', playing: false, position: 0, mode: 'loop', lastAction: 'SESSION_RESET', ...extra });
@@ -52,6 +53,60 @@ test('empty paired queue events do not resurrect the old song', async t => {
     await f.session.accept({ state: room() }, true, 'a');
     await f.session.queueChanged({ version: 'external', byThisMod: false });
     assert.equal(f.sent.length, 0);
+});
+test('idle queue edits sync without starting playback or echoing a mod write', async t => {
+    const sender = fixture(), receiver = fixture();
+    t.after(() => { sender.session.dispose(); receiver.session.dispose(); });
+    const song = { source: 'netease', id: 'new', ref: 'new', title: 'New' };
+    await sender.session.accept({ state: room({ members: [{ senderId: 'a' }] }) }, true, 'a');
+    await sender.folium.playback.replaceQueue([song]);
+    await sender.session.queueChanged({ version: sender.folium.playback.getQueue().version });
+    assert.deepEqual(sender.sent, []);
+    await sender.session.accept({ state: room() }, true, 'a');
+    await receiver.session.accept({ state: room() }, true, 'b');
+    await sender.folium.playback.replaceQueue([song]);
+    await sender.session.queueChanged({ version: sender.folium.playback.getQueue().version });
+    assert.deepEqual(sender.sent.map(item => item[0]), ['QUEUE_REPLACE_IDLE']);
+    const { queue } = sender.sent[0][1];
+    const action = 'QUEUE_REPLACE_IDLE';
+    const change = { action, state: room({ version: 2, queue, lastAction: action }) };
+    await Promise.all([sender.session.accept(change, true, 'a'), receiver.session.accept(change, true, 'b')]);
+    assert.deepEqual(receiver.folium.playback.getQueue().items.map(item => item.song.id), [song.id]);
+    for (const client of [sender, receiver]) {
+        assert.equal(client.session.isWaitingForFirstTrack(), true);
+        assert.equal(client.folium.playback.getState().state, 'paused');
+        assert.deepEqual(client.notices, ['一起听替换了播放列表']);
+        assert.deepEqual(client.errors, []);
+    }
+    await receiver.session.queueChanged({ version: receiver.folium.playback.getQueue().version, byThisMod: true });
+    assert.deepEqual(receiver.sent, []);
+    sender.session.beforePlay({ song, cancel: () => assert.fail('the first queued song should be selectable') });
+    sender.select(song);
+    await sender.session.song(song);
+    assert.deepEqual(sender.sent.map(item => item[0]), ['QUEUE_REPLACE_IDLE', 'NEXT']);
+});
+test('the receiving host clears a replacement but not an idle queue addition', async t => {
+    const f = fixture();
+    t.after(() => f.session.dispose());
+    await f.session.accept({ state: room() }, true, 'b');
+    const replaceQueue = f.folium.playback.replaceQueue;
+    const writes = [];
+    f.folium.playback.replaceQueue = (songs, options) => {
+        writes.push(songs.map(item => item.id));
+        return replaceQueue(songs, options);
+    };
+    const action = 'QUEUE_REPLACE_IDLE';
+    const update = (version, ids) => f.session.accept({ action, state: room({ version, lastAction: action,
+        queue: ids.map(id => ({ trackId: `netease:${id}`, provider: 'netease', providerId: id, name: id })) }) }, true, 'b');
+    await update(2, ['original']);
+    await update(3, ['original', 'added']);
+    assert.deepEqual(writes, [['original'], ['original', 'added']]);
+    await update(4, ['replacement', 'replacement']);
+    assert.deepEqual(writes.slice(2), [[], ['replacement', 'replacement']]);
+    assert.deepEqual(f.notices.slice(-2), ['正在替换一起听播放列表…', '一起听替换了播放列表']);
+    assert.equal(f.session.isWaitingForFirstTrack(), true);
+    assert.equal(f.folium.playback.getState().state, 'paused');
+    assert.deepEqual(f.errors, []);
 });
 test('explicit selection seeds one paused song then NEXT playing, once', async t => {
     const f = fixture(); t.after(() => f.session.dispose());

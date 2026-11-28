@@ -76,17 +76,26 @@ test('the playback hook blocks a second user choice but admits the authority swi
     session.dispose();
 });
 
-test('GO keeps the switching notice and lock until local playback is applied', () => {
-    const folium = { playback: {}, omni: {}, ui: { toast() {} }, log: { warn() {} } };
-    const session = new PlaybackSession(folium, async () => {}, () => {});
+test('late host playback confirms GO and notifies the overlay exactly once', async () => {
+    let actual = { song: song('target'), state: 'paused', position: 0 };
+    const folium = { playback: { getState: () => actual }, omni: {}, ui: { toast() {} }, log: { warn() {} } };
+    const updates = [];
+    const session = new PlaybackSession(folium, async () => {}, () => {}, () => updates.push(session.isSwitching()));
     session.core.setConnection(true, 'local');
     session.gate.setPaired(true);
     session.room = { currentTrackId: 'netease:target', playing: true,
         transition: { id: 't1', phase: 'go' } };
     session.gate.observe(session.room);
+    session.core.startedTransitionId = 't1';
     session.core.machine.transition({ trackId: 'netease:target', status: 'buffering', version: 1 });
     assert.equal(session.isSwitching(), true);
-    session.core.machine.transition({ status: 'playing', version: 1 });
+    actual = { ...actual, song: song('previous'), state: 'playing' };
+    await session.state('playing');
+    assert.equal(session.isSwitching(), true);
+    actual = { ...actual, song: song('target') };
+    await session.state('playing');
+    await session.state('playing');
     assert.equal(session.isSwitching(), false);
+    assert.deepEqual(updates, [true, false]);
     session.dispose();
 });

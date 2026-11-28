@@ -253,6 +253,7 @@ const core = (() => {
       if (Array.isArray(authority.queue) && authority.queue.length) this.sessionStarted = true;
       if (this.sessionStarted && !targetTrackId && !authority.playing && authority.lastAction === 'PAUSE') {
         if (typeof this.adapter.resetSessionPlayback === 'function') await this.adapter.resetSessionPlayback(authority);
+        if (authority.queue?.length && this.isCurrentAuthority(epoch, version)) await this.adapter.syncQueue(authority);
       } else if (this.sessionStarted) await this.adapter.syncQueue(authority);
       if (!this.isCurrentAuthority(epoch, version)) return { ignored: true, reason: 'superseded-during-queue' };
       if (authority.mode) this.adapter.setMode(authority.mode);

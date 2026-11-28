@@ -33,6 +33,20 @@ export function parsePastedConnectionAddress(text) {
   return { host, port };
 }
 
+export function shouldShowPresence(connectionState, hasMembers, wasVisible) {
+  return ['connected', 'reconnecting', 'disconnected'].includes(connectionState) && (hasMembers || wasVisible);
+}
+
+export function memberPresenceState(member, room, connected, switching) {
+  if (switching) return 'switching';
+  if (member.status === 'error') return 'error';
+  if (connected && room.currentTrackId) {
+    if (room.playing) return 'playing';
+    if (room.status === 'paused') return 'paused';
+  }
+  return member.status || 'idle';
+}
+
 const node = (tag, className, text) => {
   const element = document.createElement(tag);
   if (className) element.className = className;
@@ -90,13 +104,12 @@ function renderAvatar(element, avatar, name) {
   }
 }
 
-function memberStatusText(member) {
+function memberStatusText(state) {
   const labels = {
     idle: '在线', loading: '正在加载', ready: '已准备', playing: '正在播放', paused: '已暂停',
     seeking: '正在定位', switching: '正在切歌', buffering: '正在缓冲', waiting: '等待对方', error: '播放异常',
   };
-  const latency = Number(member?.latencyMs) || 0;
-  return `${labels[member?.status] || '在线'}${latency > 0 ? ` · ${Math.round(latency)}ms` : ''}`;
+  return labels[state] || '在线';
 }
 
 export function mountTogetherOverlay(folium, bridge, container, ctx, controller) {
@@ -140,11 +153,11 @@ export function mountTogetherOverlay(folium, bridge, container, ctx, controller)
           </div>
         </section>
       </div>
-    <section class="together-presence-space" data-role="presence" hidden aria-label="一起听成员空间">
+    <section class="together-presence-space" data-role="presence" inert aria-hidden="true" aria-label="一起听成员空间">
       <div class="together-presence-pair">
-        <article class="together-presence-member" data-presence-slot="0"><button class="together-presence-avatar together-presence-avatar-editable default-signal" data-role="presence-avatar" type="button" title="更换我的头像" aria-label="更换我的头像"></button><strong data-role="presence-name">等待成员</strong><small data-role="presence-status">连接中</small><p class="together-expression" data-role="presence-expression" hidden></p></article>
+        <article class="together-presence-member" data-presence-slot="0"><button class="together-presence-avatar together-presence-avatar-editable default-signal" data-role="presence-avatar" type="button" title="更换我的头像" aria-label="更换我的头像"></button><strong data-role="presence-name">等待成员</strong><small><span data-role="presence-status">连接中</span></small><p class="together-expression" data-role="presence-expression" hidden></p></article>
         <div class="together-presence-link" aria-hidden="true"><i></i><span>♪</span></div>
-        <article class="together-presence-member" data-presence-slot="1"><div class="together-presence-avatar default-mono" data-role="presence-avatar"></div><strong data-role="presence-name">等待好友</strong><small data-role="presence-status">未连接</small><p class="together-expression" data-role="presence-expression" hidden></p></article>
+        <article class="together-presence-member" data-presence-slot="1"><div class="together-presence-avatar default-mono" data-role="presence-avatar"></div><strong data-role="presence-name">等待好友</strong><small><span data-role="presence-status">未连接</span></small><p class="together-expression" data-role="presence-expression" hidden></p></article>
       </div>
       <div class="together-expression-controls" data-role="chat"><button class="together-expression-toggle" data-action="chat-toggle" type="button" aria-expanded="true" title="收起聊天输入" aria-label="收起聊天输入"><span data-icon="chat-toggle"></span></button><form class="together-expression-form" data-role="chat-form"><input data-role="chat-input" maxlength="50" autocomplete="off" placeholder="分享此刻感受…" aria-label="发送一句感受"><button type="submit" title="发送" aria-label="发送"><span data-icon="send">发送</span></button></form></div>
     </section>
@@ -166,6 +179,9 @@ export function mountTogetherOverlay(folium, bridge, container, ctx, controller)
     ...(controller.panelHost?.querySelectorAll(selector) || []),
   ];
   let profileAvatarKey = '';
+  const memberAvatarKeys = [];
+  const memberStatusAnimations = [];
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let rooms = [];
   let busy = false;
   let menuOpen = false;
@@ -254,14 +270,32 @@ export function mountTogetherOverlay(folium, bridge, container, ctx, controller)
     return wrap;
   };
 
-  const renderMember = (slot, member, fallback, switching = false) => {
+  const renderMember = (slot, member, fallback, room, connected, switching) => {
     const target = q(`[data-presence-slot="${slot}"]`);
-    target.dataset.memberState = switching && member ? 'switching' : member?.status || (slot ? 'offline' : 'connecting');
-    renderAvatar(target.querySelector('[data-role=presence-avatar]'), member?.avatar || (slot ? 'default:mono' : 'default:signal'), member?.name || fallback);
+    const previousState = target.dataset.memberState;
+    const state = member ? memberPresenceState(member, room, connected, switching) : (slot ? 'offline' : 'connecting');
+    target.dataset.memberState = state;
+    const avatar = member?.avatar || (slot ? 'default:mono' : 'default:signal');
+    const name = member?.name || fallback;
+    const avatarKey = JSON.stringify([avatar, avatarClass(avatar) ? initials(name) : '']);
+    if (memberAvatarKeys[slot] !== avatarKey) {
+      memberAvatarKeys[slot] = avatarKey;
+      renderAvatar(target.querySelector('[data-role=presence-avatar]'), avatar, name);
+    }
     target.querySelector('[data-role=presence-name]').textContent = member?.name || fallback;
-    target.querySelector('[data-role=presence-status]').textContent = member
-      ? memberStatusText(switching ? { ...member, status: 'switching' } : member)
+    const statusLabel = target.querySelector('[data-role=presence-status]');
+    const statusText = member
+      ? memberStatusText(state)
       : (slot ? '未连接' : '连接中');
+    if (statusLabel.textContent !== statusText) {
+      statusLabel.textContent = statusText;
+      if (previousState && previousState !== state && q('[data-role=presence]').classList.contains('is-visible')) {
+        memberStatusAnimations[slot]?.cancel();
+        if (!reducedMotion.matches) memberStatusAnimations[slot] = statusLabel.animate([
+          { opacity: .25, transform: 'translateY(3px)' }, { opacity: 1, transform: 'translateY(0)' },
+        ], { duration: 220, easing: 'ease-out' });
+      }
+    }
     const expression = target.querySelector('[data-role=presence-expression]');
     const active = member?.expression && Number(member.expression.expiresAt) > Date.now();
     expression.hidden = !active;
@@ -329,9 +363,15 @@ export function mountTogetherOverlay(folium, bridge, container, ctx, controller)
     })) : [node('div', 'together-empty', '未发现局域网服务器')]));
 
     const presence = q('[data-role=presence]');
-    const presenceVisible = !!((connected || ['reconnecting', 'disconnected'].includes(status.connectionState)) && room.members?.length);
-    presence.hidden = !presenceVisible;
+    const presenceVisible = shouldShowPresence(status.connectionState, !!room.members?.length, presence.classList.contains('is-visible'));
+    if (presenceVisible && room.members?.length) {
+      const members = [...room.members].sort((a, b) => a.senderId === status.clientId ? -1 : b.senderId === status.clientId ? 1 : 0);
+      renderMember(0, members[0], '等待成员', room, connected, switching);
+      renderMember(1, members[1], '等待好友', room, connected, switching);
+    }
     presence.classList.toggle('is-visible', presenceVisible);
+    presence.inert = !presenceVisible;
+    presence.setAttribute('aria-hidden', String(!presenceVisible));
     presence.dataset.connectionState = status.connectionState || 'idle';
     presence.dataset.playbackState = room.transition && room.transition.phase !== 'go' ? 'waiting' : (room.playing ? 'playing' : 'paused');
     if (!connected && status.connectionState !== 'reconnecting') return;
@@ -367,10 +407,6 @@ export function mountTogetherOverlay(folium, bridge, container, ctx, controller)
     }
     q('[data-role=track-artist]').textContent = trackDetail;
     q('[data-role=progress]').style.width = `${displayedTrack?.duration ? Math.min(100, displayedPosition / displayedTrack.duration * 100) : 0}%`;
-    const members = [...(room.members || [])].sort((a, b) => a.senderId === status.clientId ? -1 : b.senderId === status.clientId ? 1 : 0);
-    renderMember(0, members[0], '等待成员', switching);
-    renderMember(1, members[1], '等待好友', switching);
-
     const message = bridge.lastMessage;
     const messageKey = message ? `${message.operationId}:${message.userId}:${message.time}` : '';
     if (messageKey && messageKey !== lastMessageKey) {

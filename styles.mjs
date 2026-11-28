@@ -154,10 +154,10 @@ button { cursor: pointer; }
 
 .together-presence-space {
   position:fixed; z-index:42; top:42px; left:50%; width:264px; padding:4px 0 0;
-  opacity:0; transform:translate(-50%,-7px) scale(.98); pointer-events:none;
-  transition:opacity .22s,transform .24s cubic-bezier(.16,1,.3,1);
+  visibility:hidden; opacity:0; transform:translate(-50%,-7px) scale(.98); pointer-events:none;
+  transition:opacity .24s,transform .24s cubic-bezier(.16,1,.3,1),visibility 0s linear .24s;
 }
-.together-presence-space.is-visible { opacity:1; transform:translateX(-50%); pointer-events:none; animation:together-presence-enter .34s cubic-bezier(.16,1,.3,1) both; }
+.together-presence-space.is-visible { visibility:visible; opacity:1; transform:translateX(-50%); transition-delay:0s; }
 .together-presence-avatar, .together-presence-member strong, .together-presence-member small, .together-presence-link { opacity:1; transition:opacity .3s ease; pointer-events:none; }
 .together-overlay-root[data-subdued=true] .together-presence-avatar,
 .together-overlay-root[data-subdued=true] .together-presence-member strong,
@@ -197,7 +197,6 @@ button { cursor: pointer; }
 .together-expression-controls.is-collapsed .together-expression-toggle { transform:rotate(180deg); }
 .together-expression-controls.is-collapsed .together-expression-form { width:0; opacity:0; overflow:hidden; pointer-events:none; margin-left:-4px; border-bottom-width:0; }
 @keyframes together-pulse { 50% { opacity:.35; } }
-@keyframes together-presence-enter { from { opacity:0; transform:translate(-50%,-6px) scale(.98); } to { opacity:1; transform:translateX(-50%); } }
 @keyframes together-signal-flow { from { left:-5px; } to { left:calc(100% - 2px); } }
 @keyframes together-expression-in { from { opacity:0; transform:translateY(4px) scale(.97); } }
 @keyframes together-expression-peer { 0% { opacity:0; transform:scale(.9); } 8% { opacity:1; transform:scale(1.3); } 42% { opacity:1; transform:scale(1.3); } 92% { opacity:1; transform:scale(.86); } 100% { opacity:0; transform:scale(.72); } }

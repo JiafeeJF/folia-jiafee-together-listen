@@ -54,7 +54,13 @@ export class PlaybackSession {
         if (this.room.transition?.phase === 'go'
             && this.selectionGuard?.trackId === this.room.currentTrackId) this.stopSelectionGuard();
         if (this.pendingTrack || this.failedTransition) return Promise.resolve();
-        return this.core.acceptAuthority(event);
+        return this.core.acceptAuthority(event).then(result => {
+            if (result?.applied && event.action === 'QUEUE_REPLACE_IDLE'
+                && event.state.version === this.room?.version && this.core.connected) {
+                this.folium.ui.toast('一起听替换了播放列表', { type: 'info' });
+            }
+            return result;
+        });
     }
     cancelFailedTransition(authority, hostFailure = false) {
         const transition = authority?.transition;
@@ -107,7 +113,7 @@ export class PlaybackSession {
             this.core.setConnection(true, clientId);
             if (this.adapter.readState().playing) this.adapter.pause();
             try {
-                if (!this.room.currentTrackId) {
+                if (!this.room.currentTrackId && !this.room.queue.length) {
                     await this.core.request('RESYNC', { snapshot: { queue: [track], currentIndex: 0,
                         position: 0, playing: false, mode: protocolMode(this.folium.playback.getLoopMode()) } });
                 } else if (!this.room.queue.some(item => item.trackId === track.trackId)) {
@@ -208,6 +214,14 @@ export class PlaybackSession {
         const intent = ++this.stateIntentVersion;
         const epoch = this.core.connectionEpoch;
         const actual = this.folium.playback.getState();
+        const transition = this.room?.transition;
+        const applied = this.core.machine.state;
+        if (this.core.connected && value === 'playing' && actual.state === 'playing'
+            && this.room?.playing && transition?.phase === 'go' && this.core.startedTransitionId === transition.id
+            && applied.status === 'buffering' && applied.trackId === canonicalSongKey(actual.song)
+            && applied.trackId === this.room.currentTrackId) {
+            this.core.machine.transition({ status: 'playing', position: actual.position }, 'host');
+        }
         if (this.core.connected && !this.room?.currentTrackId && value === 'playing'
             && actual.state === 'playing' && this.selectionGuard?.trackId !== canonicalSongKey(actual.song)) {
             this.adapter.pause();
@@ -245,9 +259,17 @@ export class PlaybackSession {
     }
     async queueChanged(event) {
         const changed = await this.adapter.queue.queueChanged(event);
-        if (!this.canPublish() || !changed) return;
-        const local = this.folium.playback.getQueue({ offset: 0, limit: 200 }).items.map(item => serializeTrack(item.song)).filter(Boolean);
-        for (const edit of queueEdits(this.room.queue, local)) await this.core.request(edit.type, edit.payload);
+        if (!changed || !this.core.connected) return;
+        const snapshot = this.folium.playback.getQueue({ offset: 0, limit: 200 });
+        if (snapshot.kind === 'stage' || snapshot.version !== event.version) return;
+        const local = snapshot.items.map(item => serializeTrack(item.song)).filter(Boolean);
+        const edits = queueEdits(this.room.queue, local);
+        if (!edits.length) return;
+        if (this.isWaitingForFirstTrack() && !this.core.executing) {
+            return this.core.request('QUEUE_REPLACE_IDLE', { queue: local });
+        }
+        if (!this.canPublish()) return;
+        for (const edit of edits) await this.core.request(edit.type, edit.payload);
     }
     disconnect(final = false) {
         this.failedTransition = null;

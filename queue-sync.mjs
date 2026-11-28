@@ -29,11 +29,12 @@ export function queueEdits(before, after) {
 }
 
 export class QueueSync {
-  constructor({ playback, omni, notice, log, isCurrent = () => true }) {
+  constructor({ playback, omni, notice, log, onCleared = () => {}, isCurrent = () => true }) {
     this.playback = playback;
     this.omni = omni;
     this.notice = notice;
     this.log = log;
+    this.onCleared = onCleared;
     this.isCurrent = isCurrent;
     this.generation = 0;
     this.lastVersion = null;
@@ -59,12 +60,12 @@ export class QueueSync {
     this.cancel();
   }
 
-  async request(room, { play = false } = {}) {
+  async request(room, { play = false, clearFirst = false } = {}) {
     if (this.disposed) return false;
     this.cancel();
     const generation = this.generation;
     const queue = Array.isArray(room.queue) ? room.queue.slice(0, MAX_ROOM_QUEUE) : [];
-    this.pending = { room: { ...room, queue }, play, generation, deferredAttempts: 0 };
+    this.pending = { room: { ...room, queue }, play, clearFirst, cleared: false, generation, deferredAttempts: 0 };
     return this.run(generation);
   }
 
@@ -164,7 +165,15 @@ export class QueueSync {
       }
       resolved = songs;
       refreshBatch = -1;
-      const result = await this.playback.replaceQueue(songs, { expectedVersion: snapshot.version });
+      const clearing = request.clearFirst && !request.cleared && snapshot.length > 0;
+      let result = await this.playback.replaceQueue(clearing ? [] : songs, { expectedVersion: snapshot.version });
+      if (!this.active(generation)) return false;
+      if (clearing && result.status === 'replaced') {
+        this.lastVersion = result.version;
+        request.cleared = true;
+        this.onCleared();
+        result = await this.playback.replaceQueue(songs, { expectedVersion: result.version });
+      }
       if (!this.active(generation)) return false;
       if (result.status === 'replaced') {
         this.lastVersion = result.version;
@@ -198,7 +207,7 @@ export class QueueSync {
       return this.waitForEvent(generation);
     }
     if (this.active(generation)) {
-      this.notice('队列同步重试已耗尽，当前本机队列保持不变');
+      this.notice(request.cleared ? '旧队列已清空，但新列表同步失败' : '队列同步重试已耗尽，当前本机队列保持不变');
       this.pending = null;
     }
     return false;

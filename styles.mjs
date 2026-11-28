@@ -117,7 +117,8 @@ button { cursor: pointer; }
 .together-profile-avatar img,.together-presence-avatar img { width:100%; height:100%; object-fit:cover; border-radius:50%; }
 .together-form-row { display:grid; grid-template-columns:minmax(0,1fr) 92px; gap:7px; align-items:end; }
 .together-form-row label:first-child { grid-column:1/-1; }
-.together-connect-grid { display:grid; grid-template-columns:1fr; gap:7px; }
+.together-connect-grid { display:grid; grid-template-columns:minmax(0,1fr) 76px; gap:7px; }
+.together-connect-auth { grid-column:1/-1; }
 .together-panel label { display:grid; gap:4px; min-width:0; color:var(--tl-tertiary); font-size:9px; }
 .together-panel input { width:100%; min-width:0; height:34px; padding:0 9px; color:var(--tl-label); border:1px solid var(--tl-border); border-radius:8px; outline:none; background:var(--tl-fill); }
 .together-panel input::placeholder { color:var(--tl-tertiary); }

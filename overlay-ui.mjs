@@ -1,6 +1,38 @@
 import { authoritativePosition } from './playback-core.mjs?v=1.5.0';
 import { OVERLAY_STYLE, PANEL_ENTRY_STYLE } from './styles.mjs?v=1.5.0';
 
+export function splitConnectionAddress(address) {
+  const url = new URL(address.includes('://') ? address : `tcp://${address}`);
+  const port = url.port || ({ 'ws:': '80', 'wss:': '443' })[url.protocol] || '';
+  const host = url.protocol === 'tcp:' ? url.hostname : `${url.protocol}//${url.hostname}${url.pathname}`;
+  return { host, port };
+}
+
+export function formatConnectionAddress(hostInput, portInput) {
+  const host = hostInput.trim();
+  const port = portInput.trim();
+  if (!host) throw new Error('请输入 IP 或域名');
+  if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) throw new Error('端口必须为 1-65535');
+  if (/^(?:tcp|wss?):\/\//i.test(host)) {
+    const url = new URL(host);
+    if (!url.hostname || url.username || url.password) throw new Error('请输入有效的 IP 或域名');
+    url.port = port;
+    return url.toString();
+  }
+  if (/[\s/@?#\\]/.test(host)) throw new Error('请输入有效的 IP 或域名');
+  const hostname = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+  return `${new URL(`tcp://${hostname}:${port}`).hostname}:${port}`;
+}
+
+export function parsePastedConnectionAddress(text) {
+  const match = /^(\[[^\]\s]+\]|[^:\s/?#@\\]+):(\d{1,5})$/.exec(text.trim());
+  if (!match) return null;
+  const [, host, port] = match;
+  try { formatConnectionAddress(host, port); }
+  catch { return null; }
+  return { host, port };
+}
+
 const node = (tag, className, text) => {
   const element = document.createElement(tag);
   if (className) element.className = className;
@@ -87,12 +119,12 @@ export function mountTogetherOverlay(folium, bridge, container, ctx, controller)
               <div class="together-form-row"><label><span>服务器名称</span><input data-role="create-name" maxlength="64" value="我的 Folia"></label><label><span>TCP 监听端口</span><input data-role="create-port" inputmode="numeric" value="17861"></label><button class="together-primary-btn" data-action="create" type="button">创建</button></div>
             </section>
             <section class="together-section together-discover-section">
-              <div class="together-section-head"><div><h3>局域网服务器</h3><p>UDP 17862 只负责发现</p></div><button class="together-secondary-btn" data-action="discover" type="button">刷新</button></div>
+              <div class="together-section-head"><div><h3>局域网服务器</h3><p>点击房间填入地址，不会自动加入</p></div><button class="together-secondary-btn" data-action="discover" type="button">刷新</button></div>
               <div class="together-list" data-role="lan-list"><div class="together-empty">点击刷新查找附近服务器</div></div>
             </section>
             <section class="together-section together-connect-section">
-              <div class="together-section-head"><div><h3>直接连接</h3><p>公网、DDNS 或私有组网地址</p></div></div>
-              <div class="together-connect-grid"><label><span>TCP 地址（IP:端口 / 域名:端口）</span><input data-role="address" placeholder="192.168.1.20:17861"></label><label><span>6 位授权码</span><input data-role="auth" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="所有连接均需填写"></label></div>
+              <div class="together-section-head"><div><h3>直接连接</h3><p>可粘贴完整地址；授权码需手动填写</p></div></div>
+              <div class="together-connect-grid"><label><span>IP / 域名</span><input data-role="address-host" placeholder="192.168.1.20" spellcheck="false"></label><label><span>端口</span><input data-role="address-port" inputmode="numeric" maxlength="5" placeholder="17861"></label><label class="together-connect-auth"><span>6 位授权码</span><input data-role="auth" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="请输入房主提供的授权码"></label></div>
               <div class="together-action-row"><button class="together-primary-btn" data-action="connect" type="button">加入服务器</button><button class="together-secondary-btn" data-action="save-address" type="button">保存地址</button></div>
             </section>
             <section class="together-section together-saved-section">
@@ -201,12 +233,12 @@ export function mountTogetherOverlay(folium, bridge, container, ctx, controller)
     }
   };
 
-  const makeServerRow = (item, onConnect, deletable = false) => {
+  const makeServerRow = (item, onSelect, deletable = false) => {
     const row = button(deletable ? 'together-saved-row' : 'together-server-row');
     const copy = node('span');
     copy.append(node('strong', '', item.name || '一起听服务器'), node('small', '', `${item.address}${item.latencyMs != null ? ` · ${item.latencyMs}ms` : ''}`));
     row.append(copy, node('em', '', item.members != null ? `${item.members}/2` : (item.lastStatus || '')));
-    row.addEventListener('click', onConnect);
+    row.addEventListener('click', onSelect);
     if (!deletable) return row;
     const wrap = node('div', 'together-saved-wrap');
     const remove = button('together-remove-btn', '×', (event) => {
@@ -288,14 +320,13 @@ export function mountTogetherOverlay(folium, bridge, container, ctx, controller)
     }
 
     const saved = status.savedServers || [];
-    q('[data-role=saved-list]').replaceChildren(...(saved.length ? saved.map((item) => makeServerRow(item, () => run(async () => {
-      q('[data-role=address]').value = item.address;
-      if (item.requiresAuthorization && !q('[data-role=auth]').value) throw new Error('请输入该服务器的 6 位授权码');
-      bridge.status = await bridge.call('connect', item.address, { authorizationCode: q('[data-role=auth]').value, savedServerId: item.id });
-    }), true)) : [node('div', 'together-empty', '尚未保存服务器')]));
-    q('[data-role=lan-list]').replaceChildren(...(rooms.length ? rooms.map((item) => makeServerRow(item, () => run(async () => {
-      bridge.status = await bridge.call('connect', item.address, { authorizationCode: q('[data-role=auth]').value });
-    }))) : [node('div', 'together-empty', '未发现局域网服务器')]));
+    q('[data-role=saved-list]').replaceChildren(...(saved.length ? saved.map((item) => makeServerRow(item, () => {
+      try { fillAddress(splitConnectionAddress(item.address), item.id); }
+      catch { showMessage('保存的地址格式无效，请手动填写', 'error'); }
+    }, true)) : [node('div', 'together-empty', '尚未保存服务器')]));
+    q('[data-role=lan-list]').replaceChildren(...(rooms.length ? rooms.map((item) => makeServerRow(item, () => {
+      fillAddress(item);
+    })) : [node('div', 'together-empty', '未发现局域网服务器')]));
 
     const presence = q('[data-role=presence]');
     const presenceVisible = !!((connected || ['reconnecting', 'disconnected'].includes(status.connectionState)) && room.members?.length);
@@ -349,11 +380,37 @@ export function mountTogetherOverlay(folium, bridge, container, ctx, controller)
   };
 
   q('[data-action=close-menu]').addEventListener('click', () => setMenuOpen(false));
-  const address = q('[data-role=address]');
+  const addressHost = q('[data-role=address-host]');
+  const addressPort = q('[data-role=address-port]');
   const auth = q('[data-role=auth]');
+  let savedServerId;
+  const fillAddress = ({ host, port }, id) => {
+    addressHost.value = host;
+    addressPort.value = port;
+    savedServerId = id;
+    auth.value = '';
+    showMessage();
+    auth.focus();
+  };
+  for (const input of [addressHost, addressPort]) {
+    input.addEventListener('input', () => {
+      savedServerId = undefined;
+      auth.value = '';
+    });
+    input.addEventListener('paste', (event) => {
+      const target = parsePastedConnectionAddress(event.clipboardData?.getData('text/plain') || '');
+      if (!target) return;
+      event.preventDefault();
+      fillAddress(target);
+    });
+  }
+  const readAddress = () => formatConnectionAddress(addressHost.value, addressPort.value);
   auth.addEventListener('input', () => { auth.value = auth.value.replace(/\D/g, '').slice(0, 6); });
   q('[data-action=connect]').addEventListener('click', () => run(async () => {
-    bridge.status = await bridge.call('connect', address.value.trim(), { authorizationCode: auth.value.trim() });
+    const target = readAddress();
+    if (!/^\d{6}$/.test(auth.value)) throw new Error('请输入服务器显示的 6 位授权码');
+    bridge.status = await bridge.call('connect', target, { authorizationCode: auth.value, savedServerId });
+    auth.value = '';
   }));
   q('[data-action=create]').addEventListener('click', () => run(async () => {
     bridge.status = await bridge.call('createRoom', { name: q('[data-role=create-name]').value.trim(), port: q('[data-role=create-port]').value.trim() });
@@ -363,7 +420,7 @@ export function mountTogetherOverlay(folium, bridge, container, ctx, controller)
   }));
   q('[data-action=discover]').addEventListener('click', () => run(async () => { rooms = await bridge.call('discover'); }));
   q('[data-action=save-address]').addEventListener('click', () => run(async () => {
-    const value = address.value.trim();
+    const value = readAddress();
     await bridge.call('saveServer', { name: value, address: value });
     bridge.status.savedServers = await bridge.call('listSaved');
   }));

@@ -1,5 +1,5 @@
-import { authoritativePosition } from './playback-core.mjs?v=1.5.0';
-import { OVERLAY_STYLE, PANEL_ENTRY_STYLE } from './styles.mjs?v=1.5.0';
+import { authoritativePosition } from './playback-core.mjs?v=1.5.1';
+import { OVERLAY_STYLE, PANEL_ENTRY_STYLE } from './styles.mjs?v=1.5.1';
 
 export function splitConnectionAddress(address) {
   const url = new URL(address.includes('://') ? address : `tcp://${address}`);

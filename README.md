@@ -1,6 +1,10 @@
-# Jiafee 一起听 Folium 1.5.0
+# Jiafee 一起听 Folium 1.5.1
 
-## 1.5.0 正式版
+## 1.5.1 发布整理
+
+测试、打包脚本、验证记录和送审截图移入 `.test/` 与 `.docs/`，不随市场签名包安装。Folia 版本仅声明 `>=0.7.22`，不再设置上界。播放功能和权限沿用 1.5.0。
+
+## 1.5.0 先行测试
 
 保留 Folium 1 清单，兼容范围扩展到 Folia 0.8.x。队列同步会检查本机已启用的音源；缺音源、未登录或找不到曲目时尽快结束，有暂时性错误才限次重试。双端都使用更新后的模组时，准备失败会通知房间取消对应切歌，迟到的 READY 不会让该轮开始播放。仍保留双 READY 与准备静音；宿主没有公开媒体就绪或清空当前曲目的保证。
 
@@ -76,9 +80,9 @@
 检查：
 
 ```powershell
-node --test test/*.test.*
+node --test .test/*.test.*
 # 在官方 0.7.28 源码目录执行，替换为本模组绝对路径
 node dev/folium/check.mjs '<本模组绝对路径>'
 ```
 
-运行本目录 build.ps1 生成安装 ZIP，验证记录见 TESTING.md。后续 Folium 能力需求直接在上游 Issue 中按实际测试证据说明，不再随源码维护独立草稿。源码沿用原补丁项目 GPL-3.0 许可证，见 LICENSE；随包 ws 的 MIT 许可证在 vendor/ws/LICENSE。
+在仓库根目录运行 `./.docs/build.ps1` 生成安装 ZIP，验证记录见 [`.docs/TESTING.md`](.docs/TESTING.md)。后续 Folium 能力需求直接在上游 Issue 中按实际测试证据说明，不再随源码维护独立草稿。源码沿用原补丁项目 GPL-3.0 许可证，见 LICENSE；随包 ws 的 MIT 许可证在 vendor/ws/LICENSE。

@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
-$manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'mod.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-$output = Join-Path $PSScriptRoot 'dist'
+$project = Split-Path -Parent $PSScriptRoot
+$manifest = Get-Content -LiteralPath (Join-Path $project 'mod.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$output = Join-Path $project 'dist'
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 $packageItems = @(
   'mod.json', 'index.cjs', 'client.mjs', 'overlay-ui.mjs', 'styles.mjs',
@@ -8,7 +9,7 @@ $packageItems = @(
   'foliumPlayerAdapter.mjs', 'queue-sync.mjs', 'vendorPlaybackCore.mjs', 'track-selection-gate.mjs',
   'lib', 'vendor', 'preview.jpg', 'LICENSE', 'README.md'
 )
-$root = $PSScriptRoot.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+$root = $project.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
 $files = foreach ($item in $packageItems) {
   $source = Get-Item -LiteralPath (Join-Path $root $item)
   if ($source.PSIsContainer) { Get-ChildItem -LiteralPath $source.FullName -File -Recurse }

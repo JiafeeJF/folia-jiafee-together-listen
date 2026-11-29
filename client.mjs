@@ -1,6 +1,6 @@
-import { PlaybackSession } from './playbackSession.mjs?v=1.5.0';
-import { getLocalUserProfile } from './accountSync.mjs?v=1.5.0';
-import { mountTogetherOverlay, mountTogetherPanelEntry } from './overlay-ui.mjs?v=1.5.0';
+import { PlaybackSession } from './playbackSession.mjs?v=1.5.1';
+import { getLocalUserProfile } from './accountSync.mjs?v=1.5.1';
+import { mountTogetherOverlay, mountTogetherPanelEntry } from './overlay-ui.mjs?v=1.5.1';
 
 // UI/RPC composition; playback state belongs to PlaybackSession.
 export class FoliaTogetherBridge {

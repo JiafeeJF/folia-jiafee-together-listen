@@ -1,8 +1,8 @@
-import { PlaybackController } from './vendorPlaybackCore.mjs?v=1.5.0';
-import { FoliumPlayerAdapter } from './foliumPlayerAdapter.mjs?v=1.5.0';
-import { canonicalSongKey, serializeTrack } from './playback-core.mjs?v=1.5.0';
-import { queueEdits } from './queue-sync.mjs?v=1.5.0';
-import { TrackSelectionGate } from './track-selection-gate.mjs?v=1.5.0';
+import { PlaybackController } from './vendorPlaybackCore.mjs?v=1.5.1';
+import { FoliumPlayerAdapter } from './foliumPlayerAdapter.mjs?v=1.5.1';
+import { canonicalSongKey, serializeTrack } from './playback-core.mjs?v=1.5.1';
+import { queueEdits } from './queue-sync.mjs?v=1.5.1';
+import { TrackSelectionGate } from './track-selection-gate.mjs?v=1.5.1';
 
 // Latest Mineradio authority controller, with Folium events converted to local intents here only.
 export class PlaybackSession {

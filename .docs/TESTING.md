@@ -44,7 +44,7 @@
 
 覆盖 seek 恢复播放、200ms + 15ms 暂停淡出、取消/拒绝准备、进度稳定、READY/GO、一次性起点校正、普通 PLAY 不归零、队列版本/重复项、TCP/WebSocket、账号资料及存储错误。真实音源是否提前出声、自然结束、快速切歌和重连仍待专项桌面日志。
 
-仓库根目录运行：`node --test test/*.test.*`。原服务集成测试需要在相邻目录检出 `Mineradio-Jiafee-Patche`，命名为 `Jiafee-FX-Patcher`，或通过 `JIAFEE_FX_PATCHER_ROOT` 指定其绝对路径，并按其文档安装中转依赖。缺失时该项明确跳过，不能算通过；其余 43 项不需要该外部项目。
+仓库根目录运行：`node --test .test/*.test.*`。原服务集成测试需要在相邻目录检出 `Mineradio-Jiafee-Patche`，命名为 `Jiafee-FX-Patcher`，或通过 `JIAFEE_FX_PATCHER_ROOT` 指定其绝对路径，并按其文档安装中转依赖。缺失时该项明确跳过，不能算通过；其余 43 项不需要该外部项目。
 
 静态检查使用官方 0.7.28 源码的 `dev/folium/check.mjs`，参数传本模组绝对路径。分支基于 fork main，不能把旧宿主当成 0.7.28，也不通过修改宿主满足 API 要求。
 
